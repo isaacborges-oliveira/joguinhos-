@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desktop Recriado</title>
+<style>
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+    background: url('background.jpg') no-repeat center center fixed;
+    background-size: cover;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Ícones da área de trabalho */
+  .desktop-icon {
+    width: 80px;
+    text-align: center;
+    color: white;
+    font-size: 12px;
+    margin: 10px;
+    cursor: pointer;
+    display: inline-block;
+    transition: transform 0.2s;
+  }
+
+  .desktop-icon img {
+    width: 64px;
+    height: 64px;
+  }
+
+  .desktop-icon:hover {
+    transform: scale(1.1);
+  }
+
+  /* Área de desktop */
+  .desktop {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 50px; /* espaço para barra inferior */
+    padding: 20px;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  /* Barra inferior */
+  .taskbar {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 50px;
+    width: 100%;
+    background: rgba(30, 30, 30, 0.9);
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    box-shadow: 0 -2px 5px rgba(0,0,0,0.5);
+  }
+
+  .taskbar-icon {
+    width: 32px;
+    height: 32px;
+    margin-right: 10px;
+    cursor: pointer;
+    transition: transform 0.2s;
+  }
+
+  .taskbar-icon:hover {
+    transform: scale(1.2);
+  }
+
+  /* Lixeira */
+  .recycle-bin {
+    position: absolute;
+    bottom: 60px;
+    right: 20px;
+    text-align: center;
+    color: white;
+  }
+
+  .recycle-bin img {
+    width: 64px;
+    height: 64px;
+    cursor: pointer;
+    transition: transform 0.2s;
+  }
+
+  .recycle-bin img:hover {
+    transform: scale(1.1);
+  }
+</style>
+</head>
+<body>
+
+<div class="desktop">
+  <!-- Ícones da área de trabalho -->
+  <div class="desktop-icon">
+    <img src="folder.png" alt="Pasta">
+    <div>Projeto React Native</div>
+  </div>
+
+  <div class="desktop-icon">
+    <img src="folder.png" alt="Pasta">
+    <div>FindCep</div>
+  </div>
+
+  <div class="desktop-icon">
+    <img src="file.png" alt="Arquivo">
+    <div>explicação useEffect.txt</div>
+  </div>
+
+  <div class="desktop-icon">
+    <img src="chrome.png" alt="Google Chrome">
+    <div>Google Chrome</div>
+  </div>
+
+  <!-- Repita conforme a imagem -->
+</div>
+
+<!-- Lixeira -->
+<div class="recycle-bin">
+  <img src="recycle.png" alt="Lixeira">
+  <div>Lixeira</div>
+</div>
+
+<!-- Barra inferior -->
+<div class="taskbar">
+  <img class="taskbar-icon" src="windows.png" alt="Windows">
+  <img class="taskbar-icon" src="search.png" alt="Buscar">
+  <img class="taskbar-icon" src="chrome.png" alt="Chrome">
+  <img class="taskbar-icon" src="vs-code.png" alt="VS Code">
+</div>
+
+</body>
+</html>

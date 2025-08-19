@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Relic of Dawn — Aventura Top‑Down</title>
+  <style>
+    :root{
+      --bg:#0b0f15; --panel:#121824; --ink:#e6f0ff; --muted:#9bb0cc; --accent:#64ffda; --warn:#ff8a80;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:radial-gradient(1200px 600px at 50% -20%, #182132, #0b0f15);color:var(--ink);font:500 14px/1.4 ui-rounded, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial}
+    .wrap{display:flex;align-items:center;justify-content:center;gap:18px;padding:20px;min-height:100%}
+    .frame{background:linear-gradient(180deg,#0e1524,#0a0f19);padding:14px;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.05)}
+    canvas{display:block;background:#0a0a0a;border-radius:12px;image-rendering:pixelated;image-rendering:crisp-edges}
+    .hud{width:280px;max-width:32ch;background:var(--panel);border-radius:16px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.06)}
+    .hud h1{margin:0 0 8px;font-size:18px;letter-spacing:.4px}
+    .hud p{margin:6px 0;color:var(--muted)}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(100,255,218,.1);border:1px solid rgba(100,255,218,.35);color:var(--accent);font-weight:700;letter-spacing:.3px}
+    .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .btn{cursor:pointer;border:none;border-radius:999px;padding:8px 12px;background:#0f1524;color:var(--ink);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);transition:.15s transform ease,.15s box-shadow ease}
+    .btn:hover{transform:translateY(-1px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14), 0 6px 14px rgba(0,0,0,.3)}
+    .kbd{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;padding:2px 6px;border-radius:6px}
+    .notice{margin-top:10px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px dashed rgba(255,255,255,.15)}
+    .bad{color:var(--warn)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="frame">
+      <canvas id="game" width="640" height="384"></canvas>
+    </div>
+    <aside class="hud">
+      <h1>Relic of Dawn</h1>
+      <p class="pill">Demo Jogável — Engine tipo "Zelda‑like"</p>
+      <p>Movimento: <span class="kbd">WASD</span> ou setas.<br>
+         Atacar: <span class="kbd">J</span> • Interagir: <span class="kbd">K</span> • Pausa: <span class="kbd">P</span></p>
+      <div class="row">
+        <button class="btn" id="saveBtn">Salvar</button>
+        <button class="btn" id="loadBtn">Carregar</button>
+        <button class="btn" id="resetBtn">Novo Jogo</button>
+      </div>
+      <div class="notice">
+        Esta é uma implementação original (mapas, sprites vetoriais e lógica próprios) inspirada em aventuras top‑down clássicas. Não usa conteúdos de terceiros.
+      </div>
+      <p style="margin-top:8px">Dicas: derrote slimes, colete corações e rubis, fale com o Ancião e entre no portal para a segunda área.</p>
+      <p style="margin-top:8px">FPS: <span id="fps">--</span></p>
+    </aside>
+  </div>
+  <script>
+    // === Utilidades ===
+    const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+    const rand=(a,b)=>Math.random()*(b-a)+a;
+    const rectsOverlap=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+
+    // === Entrada ===
+    const Keys={};
+    addEventListener('keydown',e=>{Keys[e.key.toLowerCase()]=true; if(['j','k','p',' '].includes(e.key.toLowerCase())) e.preventDefault();});
+    addEventListener('keyup',e=>{Keys[e.key.toLowerCase()]=false});
+
+    // === Recursos (sprites gerados por código) ===
+    function makeSprite(drawFn,w=16,h=16,scale=2){
+      const c=document.createElement('canvas');c.width=w*scale;c.height=h*scale;const g=c.getContext('2d');
+      g.imageSmoothingEnabled=false;g.scale(scale,scale);drawFn(g);return c;
+    }
+    const Sprites={};
+    Sprites.player=makeSprite(g=>{
+      // corpo
+      g.fillStyle='#2dd4bf';g.fillRect(3,2,10,11);
+      // elmo
+      g.fillStyle='#0ea5a3';g.fillRect(3,0,10,3);
+      // olhos
+      g.fillStyle='#001219';g.fillRect(6,6,1,1);g.fillRect(9,6,1,1);
+      // capa
+      g.fillStyle='#155e75';g.fillRect(2,4,2,10);g.fillRect(12,4,2,10);
+    });
+    Sprites.slime=makeSprite(g=>{
+      g.fillStyle='#84cc16';g.fillRect(2,7,12,6);g.fillStyle='#65a30d';g.fillRect(2,5,12,2);
+      g.fillStyle='#1a2e05';g.fillRect(6,9,1,1);g.fillRect(9,9,1,1);
+    });
+    Sprites.heart=makeSprite(g=>{
+      g.fillStyle='#ef4444';g.fillRect(4,5,3,3);g.fillRect(9,5,3,3);g.fillRect(3,7,10,3);g.fillRect(6,10,4,2);
+    });
+    Sprites.rupee=makeSprite(g=>{
+      g.fillStyle='#38bdf8';g.fillRect(7,2,2,12);g.fillRect(5,4,6,8);
+    });
+    Sprites.npc=makeSprite(g=>{
+      g.fillStyle='#f97316';g.fillRect(3,2,10,12);g.fillStyle='#7c2d12';g.fillRect(3,0,10,2); // barba
+      g.fillStyle='#111827';g.fillRect(6,6,1,1);g.fillRect(9,6,1,1);
+    });
+
+    // Tilset básico por código
+    const TILE=16, SCALE=2, VIEW_W=320, VIEW_H=192; // viewport lógica (x2 = 640x384)
+    const tiles=makeSprite(g=>{
+      // 0: vazio
+      // 1: grama
+      g.fillStyle='#0a3a1d';g.fillRect(0,0,16,16);g.fillStyle='#115e2a';for(let i=0;i<40;i++){g.fillRect(Math.random()*16|0,Math.random()*16|0,1,1)}
+      // 2: parede
+      g.translate(16,0);g.fillStyle='#2b2f3a';g.fillRect(0,0,16,16);g.fillStyle='#3a3f4d';for(let y=0;y<16;y+=4){for(let x=0;x<16;x+=4){g.fillRect(x+1,y+1,2,2)}}
+      // 3: água
+      g.translate(16,0);g.fillStyle='#0b3d91';g.fillRect(0,0,16,16);g.fillStyle='#0ea5e9';for(let i=0;i<30;i++){g.fillRect(Math.random()*16|0,Math.random()*16|0,1,1)}
+      // 4: areia
+      g.translate(16,0);g.fillStyle='#a38b2e';g.fillRect(0,0,16,16);g.fillStyle='#c9b458';for(let i=0;i<25;i++){g.fillRect(Math.random()*16|0,Math.random()*16|0,1,1)}
+      // 5: portal
+      g.translate(16,0);g.fillStyle='#312e81';g.fillRect(0,0,16,16);g.fillStyle='#a78bfa';g.fillRect(3,3,10,10);
+    },16*6,16,2);
+
+    function drawTile(g, id, dx, dy){
+      const sx=(id%6)*TILE, sy=0; g.drawImage(tiles, sx*SCALE, sy*SCALE, TILE*SCALE, TILE*SCALE, dx, dy, TILE*SCALE, TILE*SCALE);
+    }
+
+    // === Mapas ===
+    const worlds={
+      meadow:{ name:'Clareira', w:64,h:64, solid:[2,3,5], data:[] },
+      dunes: { name:'Dunas',    w:64,h:64, solid:[2,3],   data:[] }
+    };
+    // Gera mapas simples: bordas sólidas, alguns lagos/rochas e um portal
+    function genMeadow(){
+      const {w,h}=worlds.meadow; const d=new Array(h).fill(0).map(()=>new Array(w).fill(1));
+      for(let y=0;y<h;y++){ for(let x=0;x<w;x++){ if(x===0||y===0||x===w-1||y===h-1) d[y][x]=2; }}
+      // lago
+      for(let y=20;y<28;y++){for(let x=18;x<30;x++){ if(Math.random()>.2) d[y][x]=3; }}
+      // rochas dispersas (parede)
+      for(let i=0;i<200;i++){ d[Math.random()*h|0][Math.random()*w|0]=2; }
+      // portal para dunas
+      d[10][60]=5;
+      worlds.meadow.data=d;
+    }
+    function genDunes(){
+      const {w,h}=worlds.dunes; const d=new Array(h).fill(0).map(()=>new Array(w).fill(4));
+      for(let y=0;y<h;y++){ for(let x=0;x<w;x++){ if(x===0||y===0||x===w-1||y===h-1) d[y][x]=2; }}
+      // rochedos
+      for(let i=0;i<260;i++){ d[Math.random()*h|0][Math.random()*w|0]=2; }
+      // oásis
+      for(let y=35;y<42;y++){for(let x=6;x<15;x++){ if(Math.random()>.15) d[y][x]=3; }}
+      // portal de volta
+      d[8][2]=5;
+      worlds.dunes.data=d;
+    }
+    genMeadow(); genDunes();
+
+    // === Entidades ===
+    class Entity{
+      constructor(x,y,w=12,h=12){this.x=x;this.y=y;this.w=w;this.h=h;this.dead=false;}
+      get box(){return {x:this.x,y:this.y,w:this.w,h:this.h}}
+      update(dt, game){}
+      draw(g, cam){}
+    }
+
+    class Player extends Entity{
+      constructor(x,y){super(x,y,12,12);this.speed=60;this.facing='down';this.hp=5;this.maxHp=5;this.rupees=0;this.attackTimer=0;this.iframes=0;}
+      center(){return {x:this.x+this.w/2,y:this.y+this.h/2}}
+      input(){
+        let vx=(Keys['d']||Keys['arrowright']?1:0) - (Keys['a']||Keys['arrowleft']?1:0);
+        let vy=(Keys['s']||Keys['arrowdown']?1:0) - (Keys['w']||Keys['arrowup']?1:0);
+        return {vx,vy};
+      }
+      tryAttack(){ if(this.attackTimer<=0 && (Keys['j'])){ this.attackTimer=0.25; }}
+      tryInteract(game){ if(Keys['k']){ game.tryInteract(); }}
+      hurt(dmg){ if(this.iframes<=0){ this.hp=Math.max(0,this.hp-dmg); this.iframes=0.8; if(this.hp<=0) this.dead=true; }}
+      update(dt, game){
+        const {vx,vy}=this.input();
+        if(vx||vy){
+          if(Math.abs(vx)>Math.abs(vy)) this.facing=vx>0?'right':'left'; else this.facing=vy>0?'down':'up';
+        }
+        // movimento com colisão por eixos
+        let nx=this.x+vx*this.speed*dt; if(!game.collides({x:nx,y:this.y,w:this.w,h:this.h})) this.x=nx;
+        let ny=this.y+vy*this.speed*dt; if(!game.collides({x:this.x,y:ny,w:this.w,h:this.h})) this.y=ny;
+
+        // ataque & interação
+        this.tryAttack(); this.tryInteract(game);
+        this.attackTimer=Math.max(0,this.attackTimer-dt);
+        this.iframes=Math.max(0,this.iframes-dt);
+      }
+      attackBox(){ if(this.attackTimer<=0) return null; const r=10; const c=this.center();
+        if(this.facing==='up') return {x:c.x-5,y:this.y-6,w:10,h:6};
+        if(this.facing==='down') return {x:c.x-5,y:this.y+this.h,w:10,h:6};
+        if(this.facing==='left') return {x:this.x-6,y:c.y-5,w:6,h:10};
+        return {x:this.x+this.w,y:c.y-5,w:6,h:10};
+      }
+      draw(g, cam){ g.drawImage(Sprites.player, (this.x-cam.x)*SCALE, (this.y-cam.y)*SCALE);
+        // espada
+        const hit=this.attackBox(); if(hit){ g.globalAlpha=.9; g.fillStyle='#eab308'; g.fillRect((hit.x-cam.x)*SCALE,(hit.y-cam.y)*SCALE,hit.w*SCALE,hit.h*SCALE); g.globalAlpha=1; }
+        // piscar quando invencível
+        if(this.iframes>0 && (Date.now()/100|0)%2===0){ g.globalCompositeOperation='lighter'; g.drawImage(Sprites.player,(this.x-cam.x)*SCALE,(this.y-cam.y)*SCALE); g.globalCompositeOperation='source-over'; }
+      }
+    }
+
+    class Slime extends Entity{
+      constructor(x,y){super(x,y,12,10);this.dir=rand(0,Math.PI*2);this.speed=25;this.timer=rand(.5,2);}      
+      update(dt, game){
+        this.timer-=dt; if(this.timer<=0){ this.dir=rand(0,Math.PI*2); this.timer=rand(.6,2.2);}        
+        let nx=this.x+Math.cos(this.dir)*this.speed*dt; if(!game.collides({x:nx,y:this.y,w:this.w,h:this.h})) this.x=nx;
+        let ny=this.y+Math.sin(this.dir)*this.speed*dt; if(!game.collides({x:this.x,y:ny,w:this.w,h:this.h})) this.y=ny;
+        // dano no jogador
+        if(rectsOverlap(this.box, game.player.box)) game.player.hurt(1);
+        // morrer por ataque
+        const hit=game.player.attackBox(); if(hit && rectsOverlap(hit,this.box)){ this.dead=true; if(Math.random()<.6) game.spawn(new Heart(this.x,this.y)); else game.spawn(new Rupee(this.x,this.y)); }
+      }
+      draw(g, cam){ g.drawImage(Sprites.slime,(this.x-cam.x)*SCALE,(this.y-cam.y)*SCALE); }
+    }
+
+    class Heart extends Entity{ constructor(x,y){super(x,y,12,12);} update(dt,game){ if(rectsOverlap(this.box,game.player.box)){ game.player.hp=clamp(game.player.hp+1,0,game.player.maxHp); this.dead=true; }} draw(g,cam){ g.drawImage(Sprites.heart,(this.x-cam.x)*SCALE,(this.y-cam.y)*SCALE);} }
+    class Rupee extends Entity{ constructor(x,y){super(x,y,10,10);} update(dt,game){ if(rectsOverlap(this.box,game.player.box)){ game.player.rupees++; this.dead=true; }} draw(g,cam){ g.drawImage(Sprites.rupee,(this.x-cam.x)*SCALE,(this.y-cam.y)*SCALE);} }
+
+    class NPC extends Entity{
+      constructor(x,y,text){super(x,y,12,14);this.text=text;this.talkRange=16;}
+      update(dt,game){ /* nada */ }
+      interact(game){ game.showDialog(this.text); }
+      draw(g,cam){ g.drawImage(Sprites.npc,(this.x-cam.x)*SCALE,(this.y-cam.y)*SCALE);}    
+    }
+
+    // === Jogo ===
+    class Game{
+      constructor(canvas){ this.c=canvas; this.g=canvas.getContext('2d'); this.g.imageSmoothingEnabled=false;
+        this.world=worlds.meadow; this.player=new Player(60*TILE-8,12*TILE); this.entities=[]; this.spawnInitial();
+        this.cam={x:0,y:0}; this.time=0; this.paused=false; this.dialog=null; this.fps=0; this.accum=0; this.frames=0; this.lastFpsUpdate=0;
+      }
+      solidAt(tx,ty){ if(tx<0||ty<0||tx>=this.world.w||ty>=this.world.h) return true; const id=this.world.data[ty][tx]; return this.world.solid.includes(id); }
+      collides(box){ const x0=Math.floor(box.x/TILE), y0=Math.floor(box.y/TILE), x1=Math.floor((box.x+box.w-1)/TILE), y1=Math.floor((box.y+box.h-1)/TILE);
+        for(let y=y0;y<=y1;y++){ for(let x=x0;x<=x1;x++){ if(this.solidAt(x,y)) return true; }} return false; }
+      spawn(e){ this.entities.push(e); }
+      spawnInitial(){
+        // alguns slimes
+        for(let i=0;i<15;i++){ this.spawn(new Slime(rand(6,58)*TILE, rand(6,58)*TILE)); }
+        // NPC e dicas
+        this.spawn(new NPC(58*TILE,12*TILE, "Ancião: A Relíquia desperta. Use J para brandir a lâmina, K para falar, P para pausar. Traga 3 rubis para abrir o portal!"));
+      }
+      tryInteract(){
+        // conversar com NPCs próximos
+        for(const e of this.entities){ if(e instanceof NPC){ const dx=e.x-this.player.x, dy=e.y-this.player.y; const d=Math.hypot(dx,dy); if(d<e.talkRange+8){ e.interact(this); return; }} }
+        // portal
+        const pt=this.tileAt(this.player.center().x, this.player.center().y);
+        if(this.world.data[pt.ty][pt.tx]===5){
+          if(this.world===worlds.meadow){ if(this.player.rupees>=3){ this.world=worlds.dunes; this.entities=[]; this.player.x=3*TILE; this.player.y=8*TILE; this.showDialog('Você atravessou o véu para as Dunas!'); } else { this.showDialog('O portal exige 3 rubis. Você tem '+this.player.rupees+'.'); } }
+          else { this.world=worlds.meadow; this.entities=[]; this.player.x=58*TILE; this.player.y=12*TILE; this.showDialog('Você retornou à Clareira.'); }
+        }
+      }
+      tileAt(x,y){ return { tx:Math.floor(x/TILE), ty:Math.floor(y/TILE) } }
+      update(dt){ if(this.paused) return; this.time+=dt; this.player.update(dt,this); for(const e of this.entities) e.update(dt,this); this.entities=this.entities.filter(e=>!e.dead);
+        // câmera segue
+        this.cam.x=clamp(this.player.x - VIEW_W/2 + this.player.w/2, 0, this.world.w*TILE - VIEW_W);
+        this.cam.y=clamp(this.player.y - VIEW_H/2 + this.player.h/2, 0, this.world.h*TILE - VIEW_H);
+        // FPS calc
+        this.accum+=dt; this.frames++; if(this.time-this.lastFpsUpdate>0.5){ this.fps=Math.round(this.frames/this.accum); this.accum=0; this.frames=0; this.lastFpsUpdate=this.time; }
+      }
+      draw(){ const g=this.g; g.clearRect(0,0,this.c.width,this.c.height);
+        // fundo/tiles visíveis
+        const x0=Math.floor(this.cam.x/TILE), y0=Math.floor(this.cam.y/TILE);
+        const x1=Math.ceil((this.cam.x+VIEW_W)/TILE), y1=Math.ceil((this.cam.y+VIEW_H)/TILE);
+        for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){
+          const id=this.world.data[y]?.[x]??2; drawTile(g,id,(x*TILE-this.cam.x)*SCALE,(y*TILE-this.cam.y)*SCALE);
+        }
+        // entidades
+        for(const e of this.entities) e.draw(g,this.cam);
+        this.player.draw(g,this.cam);
+        // HUD
+        this.drawHUD();
+        // diálogo
+        if(this.dialog){ this.drawDialog(this.dialog); }
+        if(this.paused){ this.drawPause(); }
+      }
+      drawHUD(){ const g=this.g; const pad=6; const x=pad,y=pad;
+        // corações
+        for(let i=0;i<this.player.maxHp;i++){ const fill=i<this.player.hp; g.globalAlpha=fill?1:.3; g.drawImage(Sprites.heart,(x+i*18),(y)); g.globalAlpha=1; }
+        // rupees
+        g.drawImage(Sprites.rupee, x, y+22); g.fillStyle='#d9f99d'; g.font='12px monospace'; g.fillText('x '+this.player.rupees, x+20, y+34);
+        // world name
+        g.fillStyle='rgba(255,255,255,.6)'; g.fillText(this.world.name, VIEW_W*SCALE-90, 16);
+      }
+      drawDialog(text){ const g=this.g; const w=this.c.width-40, h=70; const x=20,y=this.c.height-h-16; g.fillStyle='rgba(10,14,22,.9)'; g.fillRect(x,y,w,h); g.strokeStyle='rgba(255,255,255,.18)'; g.strokeRect(x+.5,y+.5,w-1,h-1); g.fillStyle='#e5e7eb'; g.font='14px ui-monospace, monospace'; wrapText(g,text,x+12,y+22,w-24,18);
+      }
+      drawPause(){ const g=this.g; g.fillStyle='rgba(0,0,0,.5)'; g.fillRect(0,0,this.c.width,this.c.height); g.fillStyle='#e5e7eb'; g.font='16px ui-monospace, monospace'; g.fillText('PAUSADO (P para voltar)', this.c.width/2-90, this.c.height/2);
+      }
+      showDialog(t){ this.dialog=t; this.dialogTimer=2.5; }
+      tick(dt){ if(this.dialog){ this.dialogTimer-=dt; if(this.dialogTimer<=0) this.dialog=null; }
+        if(Keys['p']) this.paused=true; if(this.paused && !Keys['p']){} // prevent key repeat
+      }
+      serialize(){ return JSON.stringify({ world:this.world===worlds.meadow?'meadow':'dunes', player:{x:this.player.x,y:this.player.y,hp:this.player.hp,ru:this.player.rupees} }); }
+      deserialize(s){ try{ const o=JSON.parse(s); this.world=o.world==='meadow'?worlds.meadow:worlds.dunes; this.entities=[]; this.player=new Player(o.player.x,o.player.y); this.player.hp=o.player.hp; this.player.rupees=o.player.rupees; }catch(e){ console.warn(e); }
+      }
+    }
+
+    function wrapText(g, text, x, y, maxWidth, lineHeight){
+      const words=text.split(' '); let line=''; for(let n=0;n<words.length;n++){ const test=line+words[n]+' '; const w=g.measureText(test).width; if(w>maxWidth && n>0){ g.fillText(line,x,y); line=words[n]+' '; y+=lineHeight; } else { line=test; } } g.fillText(line,x,y);
+    }
+
+    // === Boot ===
+    const cv=document.getElementById('game'); const game=new Game(cv);
+
+    // Controles extras
+    document.getElementById('saveBtn').onclick=()=>{ localStorage.setItem('relic_save', game.serialize()); flash('Jogo salvo!'); };
+    document.getElementById('loadBtn').onclick=()=>{ const s=localStorage.getItem('relic_save'); if(s){ game.deserialize(s); flash('Jogo carregado!'); } else flash('Nenhum save encontrado', true); };
+    document.getElementById('resetBtn').onclick=()=>{ localStorage.removeItem('relic_save'); location.reload(); };
+
+    function flash(msg,bad=false){ const box=document.createElement('div'); box.textContent=msg; box.className='notice'+(bad?' bad':''); box.style.position='fixed'; box.style.bottom='16px'; box.style.left='16px'; box.style.maxWidth='300px'; box.style.zIndex='99'; document.body.appendChild(box); setTimeout(()=>box.remove(),1500); }
+
+    // Loop principal
+    let last=performance.now();
+    function frame(now){ const dt=Math.min(0.033,(now-last)/1000); last=now; game.update(dt); game.tick(dt); game.draw(); document.getElementById('fps').textContent=game.fps; requestAnimationFrame(frame); }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
